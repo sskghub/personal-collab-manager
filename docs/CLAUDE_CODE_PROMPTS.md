@@ -88,16 +88,42 @@ Do not add Gmail yet.
 Now help me wire Gmail with sending disabled.
 
 Goal:
+- create or verify the Google Sheet dashboard
+- confirm the Sheet has the required mail_db headers
+- confirm the connected Google account has edit access to the Sheet
 - read test emails from my dedicated collaboration inbox
 - parse sender, subject, body, and thread ID
 - write to the configured Sheet/log
 - send no replies
 
-Tell me which env vars/secrets are missing, what labels I need, and how to test one inbox run safely.
+Tell me which env vars/secrets are missing, what Sheet setup is required, what labels I need, and how to test one inbox run safely.
 Keep ENABLE_EMAIL_SEND=false.
 ```
 
-## Prompt 6 — Notification Setup Plan
+## Prompt 6 — Customize LLM Rules
+
+```text
+Before enabling LLM replies, help me customize the prompt rules for my use case.
+
+Review modal_app.py and tell me what I need to update for:
+- creator/business name
+- niche
+- collaboration categories
+- escalation rules
+- reply tone
+- team signature
+- pricing behavior
+
+Important:
+- do not add real pricing numbers to the repo
+- use PRICING_TABLE from private env/Modal secrets if pricing replies are needed
+- if pricing is not configured, pricing/media kit requests must go to human review
+- test only with fake emails
+
+Do not enable email sending.
+```
+
+## Prompt 7 — Notification Setup Plan
 
 ```text
 Now help me verify Telegram review notifications.
@@ -112,7 +138,7 @@ Goal:
 Give me the safe implementation plan first.
 ```
 
-## Prompt 7 — Sending Gate
+## Prompt 8 — Sending Gate
 
 ```text
 Before enabling real email sending, audit the repo.

@@ -83,6 +83,21 @@ Expected:
 
 Those integrations exist in `modal_app.py`, but they require your own env vars and should be connected only after the dry-run deployment works.
 
+## Google Sheet Dashboard
+
+Create a Google Sheet before connecting Gmail or Telegram review buttons.
+
+1. Create a Sheet.
+2. Add a tab named `mail_db`, unless you plan to use a different `SHEET_TAB`.
+3. Add this header row:
+
+```text
+email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quoted_price,status,received_at,sent_at,thread_id,message_id_header,follow_up_count,last_follow_up_at
+```
+
+4. Copy the Sheet ID from the URL and set it as `SHEET_ID`.
+5. Make sure the Google account connected through OAuth has edit access to the Sheet. The simplest setup is to create the Sheet from that same account. If another account owns it, share the Sheet with the connected Google account as an editor.
+
 ## Full Secret Shape
 
 When you are ready to connect the integrations, update the same Modal secret with:

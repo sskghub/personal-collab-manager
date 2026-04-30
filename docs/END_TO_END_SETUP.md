@@ -84,6 +84,18 @@ Done when:
 
 Add Gmail only with sending disabled first.
 
+Before running Gmail, create the Google Sheet dashboard where the app will log every decision.
+
+Create a Sheet with a tab named `mail_db`, then add this header row:
+
+```text
+email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quoted_price,status,received_at,sent_at,thread_id,message_id_header,follow_up_count,last_follow_up_at
+```
+
+Copy the Sheet ID from the URL and set it as `SHEET_ID`. Keep `SHEET_TAB=mail_db` unless you renamed the tab.
+
+The app uses the same Google OAuth credentials for Gmail and Sheets. The Google account connected through OAuth must have edit access to the Sheet. The simplest setup is to create the Sheet from that same account. If you create it from a different account, share the Sheet with the connected Google account as an editor.
+
 The first Gmail integration should:
 
 - list recent messages
@@ -94,8 +106,11 @@ The first Gmail integration should:
 
 Done when:
 
+- the Sheet exists and has the required header row
+- the connected Google account can edit the Sheet
+- `SHEET_ID` and `SHEET_TAB` are configured
 - the app can read your test collab inbox
-- test messages appear in the local log
+- test messages appear in the Sheet/log
 - no email is sent
 
 ## Stage 5 — Notifications
@@ -115,6 +130,17 @@ Done when:
 
 Enable LLM drafting only after Gmail, Sheets, and Telegram work.
 
+Before enabling LLM replies, update the prompt rules for your own use case. Do not use the template wording blindly.
+
+Customize:
+
+- creator or business name
+- niche and accepted collaboration types
+- categories and escalation rules
+- reply tone and signature
+- pricing behavior
+- risky topics that must always go to review
+
 The LLM should draft:
 
 - collaboration replies
@@ -128,11 +154,12 @@ The LLM should not decide everything alone. Keep rules for:
 - unclear asks
 - sending disabled until approved
 
-If you want the assistant to quote prices, configure your own private `PRICING_TABLE` in `.env` or Modal secrets. Do not commit real rates to the repo.
+If you want the assistant to quote prices, configure your own private `PRICING_TABLE` in `.env` or Modal secrets. Do not commit real rates to the repo. If you do not configure pricing, keep pricing/media kit requests in human review.
 
 Done when:
 
 - the model key is loaded from environment variables
+- the LLM prompt rules match your actual use case
 - a test draft is generated
 - risky messages still go to review
 

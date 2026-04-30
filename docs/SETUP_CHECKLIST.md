@@ -31,10 +31,16 @@
 ## Gmail Read-Only
 
 - Dedicated collab inbox is chosen.
+- Google Sheet dashboard is created before connecting Gmail.
+- Dashboard has a `mail_db` tab, unless you change `SHEET_TAB`.
+- Header row matches the app columns:
+  `email_id`, `from`, `subject`, `body_preview`, `category`, `sub_category`, `action`, `draft_reply`, `quoted_price`, `status`, `received_at`, `sent_at`, `thread_id`, `message_id_header`, `follow_up_count`, `last_follow_up_at`.
+- The Google account used for OAuth can edit the Sheet, or the Sheet is shared with that account.
+- `SHEET_ID` and `SHEET_TAB` are configured in `.env` or Modal secrets.
 - Test emails are sent from another account.
 - App can read test messages.
 - App can parse sender, subject, body, and thread ID.
-- App logs decisions without sending emails.
+- App logs decisions to the Sheet without sending emails.
 
 ## Notifications
 
@@ -47,6 +53,16 @@
 - System can produce "would send" logs.
 - Sending is still disabled.
 - Review and flag rules still work.
+
+## LLM Prompt Customization
+
+This is required before enabling LLM replies.
+
+- Creator name, niche, team signature, categories, escalation rules, and tone match your use case.
+- Private pricing rules are configured through `PRICING_TABLE` in `.env` or Modal secrets, not committed to the repo.
+- If you do not want the assistant to quote prices, pricing/media kit requests stay routed to review.
+- Test prompts with fake emails before using real brand conversations.
+- Risky, unclear, regulated, and high-value messages still go to human review.
 
 ## Email Sending
 

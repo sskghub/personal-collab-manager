@@ -116,6 +116,7 @@ This repo is safe to clone because:
 - no OAuth tokens are included
 - no live endpoint URLs are included
 - no Sheet IDs are included
+- no private rate card is included
 - local tests do not call external APIs
 - real integrations require your own env vars and Modal secret
 - real sending stays disabled until `ENABLE_EMAIL_SEND=true`
@@ -124,12 +125,13 @@ When you are ready to connect real services, do it in layers:
 
 1. Local sample emails
 2. Dedicated collaboration inbox
-3. Gmail read-only
-4. Local log or database
+3. Google Sheet dashboard
+4. Gmail read-only
 5. Review notifications
-6. Draft replies
-7. Daytime review flow
-8. Off-hours safe auto-reply
-9. Follow-up nudges
+6. LLM prompt customization
+7. Draft replies
+8. Daytime review flow
+9. Off-hours safe auto-reply
+10. Follow-up nudges
 
 Sending real email should be the final step.
