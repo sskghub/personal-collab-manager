@@ -1,0 +1,72 @@
+[
+  {
+    "email_id": "email_001",
+    "sender": "mira@creatorboost.example",
+    "subject": "Paid collaboration for your AI audience",
+    "body": "Hi there, we are launching a new AI productivity tool and would love to sponsor a Reel. Could you share what details you need from us?",
+    "thread_id": "thread_001",
+    "received_hour": 14,
+    "we_spoke_last": false,
+    "last_outbound_days_ago": 0
+  },
+  {
+    "email_id": "email_002",
+    "sender": "team@aistudio.example",
+    "subject": "Collaboration pricing",
+    "body": "Hello, can you send your rate card, audience insights, and pricing for a YouTube integration?",
+    "thread_id": "thread_002",
+    "received_hour": 11,
+    "we_spoke_last": false,
+    "last_outbound_days_ago": 0
+  },
+  {
+    "email_id": "email_003",
+    "sender": "hello@randompromo.example",
+    "subject": "Dear Influencer, amazing opportunity",
+    "body": "Dear Influencer, we work with thousands of creators. Join our network and promote many products for exposure.",
+    "thread_id": "thread_003",
+    "received_hour": 9,
+    "we_spoke_last": false,
+    "last_outbound_days_ago": 0
+  },
+  {
+    "email_id": "email_004",
+    "sender": "partnerships@workflowtool.example",
+    "subject": "Re: AI workflow campaign",
+    "body": "Hi, thanks for the details. Let us know if you are available for a sponsored short this month.",
+    "thread_id": "thread_004",
+    "received_hour": 10,
+    "we_spoke_last": true,
+    "last_outbound_days_ago": 4
+  },
+  {
+    "email_id": "email_005",
+    "sender": "sam@midnightsaas.example",
+    "subject": "Quick collab idea",
+    "body": "Hi there, we are building a tool for creators who use AI every day. Would you be open to discussing a paid collaboration?",
+    "thread_id": "thread_005",
+    "received_hour": 23,
+    "we_spoke_last": false,
+    "last_outbound_days_ago": 0
+  },
+  {
+    "email_id": "email_006",
+    "sender": "careers@hiringteam.example",
+    "subject": "Python developer role",
+    "body": "We saw your profile and want to invite you to interview for a full-time backend developer role.",
+    "thread_id": "thread_006",
+    "received_hour": 16,
+    "we_spoke_last": false,
+    "last_outbound_days_ago": 0
+  },
+  {
+    "email_id": "email_007",
+    "sender": "hello@unclearbrand.example",
+    "subject": "Collab?",
+    "body": "Hi, we want to collaborate. Please tell us if you are interested.",
+    "thread_id": "thread_007",
+    "received_hour": 13,
+    "we_spoke_last": false,
+    "last_outbound_days_ago": 0
+  }
+]

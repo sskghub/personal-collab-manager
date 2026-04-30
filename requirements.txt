@@ -1,0 +1,8 @@
+modal
+fastapi
+google-api-python-client
+google-auth
+google-auth-oauthlib
+openai
+requests
+tzdata
