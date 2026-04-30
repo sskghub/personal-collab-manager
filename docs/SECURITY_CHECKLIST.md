@@ -15,6 +15,8 @@ Before sharing, deploying, or recording:
 - [ ] Dry-run endpoints do not call Gmail, notifications, Sheets, or LLM APIs.
 - [ ] `modal_app.py` reads all private config from env vars or Modal secrets.
 - [ ] Public prompts use generic creator/team placeholders, not private creator identity.
+- [ ] LLM prompt rules are customized privately before live use.
+- [ ] Google Sheet dashboard access is verified before approval buttons or sending are enabled.
 - [ ] The shared Modal secret name is generic.
 - [ ] Pricing/media kit requests are flagged for review.
 - [ ] Risky categories are flagged for review.
