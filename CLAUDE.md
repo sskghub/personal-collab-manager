@@ -135,7 +135,7 @@ The Modal app should prove:
 
 ## Staged Real Setup
 
-Follow `docs/END_TO_END_SETUP.md`.
+Follow `docs/END_TO_END_SETUP.md` (roadmap table at the top, then staged sections).
 
 Order:
 
@@ -146,7 +146,7 @@ Order:
 5. Notification test
 6. Optional model setup for draft generation
 7. Sending disabled dry run
-8. Sending enabled only after explicit user confirmation
+8. Sending enabled only after explicit confirmation in configuration
 
 ## Test Plan
 

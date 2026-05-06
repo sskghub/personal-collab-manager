@@ -64,12 +64,13 @@ curl -X POST https://YOUR-MODAL-DRY-RUN-URL \
   -H "Authorization: Bearer $API_AUTH_TOKEN"
 ```
 
-Expected:
+Expected (shape may include an informational `message` field):
 
 ```json
 {
   "status": "dry_run_ok",
-  "processed": 7
+  "email_sending_enabled": false,
+  "message": "Modal deploy and bearer auth work. No Gmail or email sending was triggered."
 }
 ```
 
@@ -100,7 +101,7 @@ email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quot
 
 ## Full Secret Shape
 
-When you are ready to connect the integrations, update the same Modal secret with:
+To connect integrations later, update the same Modal secret with:
 
 ```bash
 modal secret create personal-collab-manager-env \
