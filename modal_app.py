@@ -2,8 +2,8 @@
 Personal Collab Manager - Modal App
 
 Monitors a collaboration inbox, classifies messages, routes daytime replies
-to review, auto-replies off-hours only when safe, sends follow-up nudges,
-and logs all actions.
+to review, auto-replies off-hours only when safe, drafts multi-stage follow-ups
+(3 nudges + breakup) to the sheet + Telegram for manual send, and logs all actions.
 
 Email sending is disabled by default with ENABLE_EMAIL_SEND=false.
 """
@@ -54,9 +54,17 @@ PERPLEXITY_TIMEOUT_SECONDS = 12
 TELEGRAM_NON_COLLAB_BODY_MAX = 3500
 
 # Follow-up nudges (Collab threads only; see _follow_up_logic)
-FOLLOW_UP_MIN_DAYS = 3
-FOLLOW_UP_MAX_NUDGES_PER_THREAD = 1
-FOLLOW_UP_MAX_PER_RUN = 8
+# follow_up_count = follow-up emails already sent via Telegram Send (0..4)
+FOLLOW_UP_GAP_DAYS = [1, 1, 1, 1]
+FOLLOW_UP_MAX_SENT = 4
+FOLLOW_UP_MAX_PER_RUN = 12
+FOLLOW_UP_SKIP_SUBCATEGORIES = frozenset({"Pricing_Inquiry"})
+FOLLOW_UP_ACTION_BY_STAGE = {
+    1: "follow_up_1",
+    2: "follow_up_2",
+    3: "follow_up_3",
+    4: "follow_up_breakup",
+}
 
 # China / TikTok auto-flag (Fix F).
 # These never auto-reply -- always go to Telegram for human review.
@@ -115,6 +123,7 @@ COLUMNS = [
     "sub_category", "action", "draft_reply", "quoted_price",
     "status", "received_at", "sent_at", "thread_id", "message_id_header",
     "follow_up_count", "last_follow_up_at",
+    "icp_score", "icp_reason",
 ]
 
 DEFAULT_PRICING_TABLE = """PRICING
@@ -214,14 +223,20 @@ Output ONLY valid JSON:
 {{"reply_text": "...", "action": "...", "quoted_price": "", "escalation_reason": ""}}
 """
 
-FOLLOWUP_NUDGE_SYSTEM = f"""You write one short follow-up email when a brand collaboration conversation has gone quiet after we already replied.
+FOLLOWUP_NUDGE_SYSTEM = f"""You write follow-up emails when a brand collaboration thread has gone quiet after we already replied.
 
-RULES:
-- 2-4 sentences max. Warm, conversational.
-- Write as "we" or "our team" only.
-- Reference what we already asked or offered. Do not invent new pricing or promises.
-- Do not be pushy. One light check-in is enough.
-- Sign off exactly: Best,\n{os.environ.get('TEAM_SIGNATURE', 'Your Team')}
+RULES (all stages):
+- 2-4 sentences for stages 1-3. Stage 4 (breakup): 2-3 sentences, gracious close, door open, no pressure.
+- Write as "we" or "our team" only. Never invent a personal name.
+- Use the THREAD TRANSCRIPT for facts only. Reference what we already asked or offered. Do not invent new pricing or promises.
+- Do not be pushy.
+- Sign off exactly: Best,\\n{os.environ.get('TEAM_SIGNATURE', 'Your Team')}
+
+STAGES (user prompt gives stage 1-4):
+- Stage 1: light check-in or timeline nudge.
+- Stage 2: helpful new angle.
+- Stage 3: soft still-interested, easy yes/no.
+- Stage 4: final breakup, thank them, assume timing did not work.
 
 Output ONLY valid JSON: {{"nudge_text": "..."}}
 """
@@ -710,8 +725,37 @@ Generate a reply. JSON only."""
     return result
 
 
-def generate_follow_up_nudge(row_dict):
-    """Generate follow-up email body from sheet row context. Returns plain string or empty."""
+def email_html_to_plain_text(raw):
+    """Strip HTML tags for Telegram / LLM snippets."""
+    import re
+    from html import unescape
+
+    if not raw:
+        return ""
+    t = unescape(str(raw))
+    t = re.sub(r"(?is)<script.*?>.*?</script>", " ", t)
+    t = re.sub(r"(?is)<style.*?>.*?</style>", " ", t)
+    t = re.sub(r"(?is)<br\s*/?>", "\n", t)
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    return t.strip()
+
+
+def format_thread_transcript_for_followup(gmail_thread, max_total=14000):
+    if not gmail_thread:
+        return ""
+    parts = []
+    for m in gmail_thread:
+        label = "Us" if m.get("role") == "us" else "Them"
+        body = (m.get("body") or "").strip()
+        if body:
+            parts.append(f"{label}: {body}")
+    return "\n\n".join(parts)[:max_total]
+
+
+def generate_follow_up_nudge(row_dict, stage, thread_transcript):
+    """Generate follow-up body. stage 1-4 (4=breakup). thread_transcript from Gmail."""
     import os
     import json
     from openai import OpenAI
@@ -721,20 +765,27 @@ def generate_follow_up_nudge(row_dict):
         base_url="https://openrouter.ai/api/v1",
     )
 
-    body_preview = (row_dict.get("body_preview") or "")[:1500]
-    draft = (row_dict.get("draft_reply") or "")[:2000]
-    user_prompt = f"""Subject: {row_dict.get('subject', '')}
-Their email (preview): {body_preview}
+    body_preview = email_html_to_plain_text(row_dict.get("body_preview") or "")[:1500]
+    draft = email_html_to_plain_text(row_dict.get("draft_reply") or "")[:2000]
+    transcript = (thread_transcript or "").strip() or body_preview
+    user_prompt = f"""Follow-up stage: {stage} (1-4; 4 = final breakup).
 
-Our last reply (what they received): {draft}
+Subject: {row_dict.get('subject', '')}
 
-Last action tag from our side: {row_dict.get('action', '')}
+THREAD TRANSCRIPT (oldest first):
+{transcript}
 
-Write one follow-up nudge email body. JSON only."""
+Their latest preview (may overlap): {body_preview}
+
+Our last reply (what we sent): {draft}
+
+Last action tag: {row_dict.get('action', '')}
+
+JSON only."""
 
     response = client.chat.completions.create(
         model=REPLY_MODEL,
-        max_tokens=250,
+        max_tokens=350 if stage >= 4 else 300,
         messages=[
             {"role": "system", "content": FOLLOWUP_NUDGE_SYSTEM},
             {"role": "user", "content": user_prompt},
@@ -995,7 +1046,7 @@ def is_known_collab_thread(thread_id, all_rows):
     """
     if not thread_id:
         return False
-    engaged_statuses = {"sent", "pending_review", "editing"}
+    engaged_statuses = {"sent", "pending_review", "editing", "needs_human"}
     for row in all_rows:
         if row.get("thread_id") != thread_id:
             continue
@@ -1008,12 +1059,22 @@ def is_known_collab_thread(thread_id, all_rows):
 
 # --- Sheet Operations ---
 
+def _sheet_col_letter(idx):
+    """Zero-based column index to A1 notation (supports beyond column Z)."""
+    letters = ""
+    idx += 1
+    while idx:
+        idx, rem = divmod(idx - 1, 26)
+        letters = chr(65 + rem) + letters
+    return letters
+
+
 def sheet_get_all_rows():
     """Fetch all rows from mail_db as list of dicts."""
     svc = get_sheets_service()
     result = svc.spreadsheets().values().get(
         spreadsheetId=SHEET_ID,
-        range=f"{TAB}!A:P",
+        range=f"{TAB}!A:AA",
     ).execute()
     rows = result.get("values", [])
     if len(rows) < 2:
@@ -1031,7 +1092,7 @@ def sheet_append_row(row_dict):
     values = [[row_dict.get(col, "") for col in COLUMNS]]
     svc.spreadsheets().values().append(
         spreadsheetId=SHEET_ID,
-        range=f"{TAB}!A:P",
+        range=f"{TAB}!A:AA",
         valueInputOption="USER_ENTERED",
         insertDataOption="INSERT_ROWS",
         body={"values": values},
@@ -1041,7 +1102,7 @@ def sheet_append_row(row_dict):
 def sheet_update_cell(all_rows, gmail_msg_id, col_name, value):
     """Update a specific cell by gmail_msg_id and column name."""
     col_idx = COLUMNS.index(col_name)
-    col_letter = chr(65 + col_idx)
+    col_letter = _sheet_col_letter(col_idx)
 
     for i, row in enumerate(all_rows):
         if row.get("email_id") == gmail_msg_id:
@@ -1061,6 +1122,42 @@ def sheet_update_row(all_rows, gmail_msg_id, updates):
     """Update multiple columns for a row. updates = {col_name: value}."""
     for col_name, value in updates.items():
         sheet_update_cell(all_rows, gmail_msg_id, col_name, value)
+
+
+def _telegram_send_message(html_text, reply_markup=None):
+    """POST one Telegram message (HTML). Returns message_id."""
+    import os
+    import json
+    import urllib.request
+
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    chat_id = os.environ["TELEGRAM_CHAT_ID"]
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": html_text[:4096],
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    try:
+        resp = urllib.request.urlopen(req)
+        result = json.loads(resp.read())
+        return result.get("result", {}).get("message_id")
+    except Exception:
+        return None
+
+
+def send_telegram_sequence(html_parts, reply_markup=None):
+    mid = None
+    n = len(html_parts)
+    for i, part in enumerate(html_parts):
+        last = i == n - 1
+        mid = _telegram_send_message(part[:4096], reply_markup if last else None)
+    return mid
 
 
 # --- Error Alerting ---
@@ -1096,32 +1193,7 @@ def _send_error_alert(step: str, e: Exception, tb: str):
 
 def send_telegram(text, reply_markup=None):
     """Send a Telegram message. Returns message_id."""
-    import os
-    import json
-    import urllib.request
-
-    token = os.environ["TELEGRAM_BOT_TOKEN"]
-    chat_id = os.environ["TELEGRAM_CHAT_ID"]
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {
-        "chat_id": chat_id,
-        "text": text[:4096],
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-    }
-    if reply_markup:
-        payload["reply_markup"] = reply_markup
-
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
-
-    try:
-        resp = urllib.request.urlopen(req)
-        result = json.loads(resp.read())
-        return result.get("result", {}).get("message_id")
-    except Exception:
-        return None
+    return _telegram_send_message(text[:4096], reply_markup)
 
 
 def answer_callback(callback_query_id, text):
@@ -1167,33 +1239,62 @@ def edit_telegram_message(message_id, text, reply_markup=None):
 
 
 def send_telegram_draft(email_dict, draft_reply, action, quoted_price="", escalation_reason=""):
-    """Send a Telegram alert with inline keyboard for review."""
-    import json
+    """Send a Telegram alert with inline keyboard. Long bodies split across messages."""
     import html
 
     from_addr = html.escape(email_dict["from"])
     subject = html.escape(email_dict["subject"] or "(no subject)")
-    body_preview = html.escape(email_dict["body"][:1200])
-    draft_escaped = html.escape(draft_reply)
+    body_plain = email_html_to_plain_text(email_dict.get("body") or "")
+    body_esc = html.escape(body_plain)
+    draft_plain = email_html_to_plain_text(draft_reply or "")
+    draft_escaped = html.escape(draft_plain)
     gmail_id = email_dict["gmail_msg_id"]
 
-    # Show escalation banner at top if this needs human review
-    header = "<b>New Collab Email</b>"
     if action == "escalate":
         reason_text = html.escape(escalation_reason) if escalation_reason else "Flagged for review"
         header = f"<b>Needs Your Review</b>\n<b>Reason:</b> {reason_text}"
+    elif (action or "").startswith("follow_up"):
+        header = f"<b>Follow-up draft</b>\n<b>Action:</b> <code>{html.escape(action)}</code>"
+    else:
+        header = "<b>New Collab Email</b>"
 
-    text = (
-        f"{header}\n\n"
-        f"<b>From:</b> {from_addr}\n"
-        f"<b>Subject:</b> {subject}\n"
-        f"<b>Email:</b>\n<blockquote>{body_preview}</blockquote>\n\n"
-        f"<b>Draft Reply:</b>\n<blockquote>{draft_escaped}</blockquote>\n"
-    )
+    meta = f"{header}\n\n<b>From:</b> {from_addr}\n<b>Subject:</b> {subject}\n\n"
+    tail = ""
     if quoted_price:
-        text += f"\n<b>Quoted:</b> {html.escape(quoted_price)}"
-    if action and action != "escalate":
-        text += f"\n<b>Action:</b> {action}"
+        tail += f"\n<b>Quoted:</b> {html.escape(quoted_price)}"
+    if action and action != "escalate" and not (action or "").startswith("follow_up"):
+        tail += f"\n<b>Action:</b> {html.escape(action)}"
+
+    draft_section = f"<b>Draft Reply:</b>\n<blockquote>{draft_escaped}</blockquote>\n{tail}"
+
+    inner_max = 3200
+    parts = []
+    if len(body_esc) <= inner_max:
+        parts.append(f"{meta}<b>Email:</b>\n<blockquote>{body_esc}</blockquote>\n\n{draft_section}")
+    else:
+        first_inner = body_esc[:inner_max]
+        rest = body_esc[inner_max:]
+        parts.append(f"{meta}<b>Email (part 1):</b>\n<blockquote>{first_inner}</blockquote>")
+        part_num = 2
+        while rest:
+            chunk = rest[:inner_max]
+            rest = rest[inner_max:]
+            parts.append(
+                f"<b>Email (part {part_num}):</b>\n<blockquote>{chunk}</blockquote>"
+            )
+            part_num += 1
+        parts.append(draft_section)
+
+    fixed = []
+    for p in parts:
+        if len(p) <= 4096:
+            fixed.append(p)
+            continue
+        j = 0
+        while j < len(p):
+            fixed.append(p[j : j + 4000])
+            j += 4000
+    parts = fixed
 
     keyboard = {
         "inline_keyboard": [[
@@ -1203,15 +1304,15 @@ def send_telegram_draft(email_dict, draft_reply, action, quoted_price="", escala
         ]]
     }
 
-    return send_telegram(text, reply_markup=keyboard)
+    return send_telegram_sequence(parts, reply_markup=keyboard)
 
 
 def send_telegram_fyi(email_dict, action, reply_text, quoted_price=""):
     """Send a Telegram FYI after auto-sending a reply."""
     import html
-    body_preview = html.escape(email_dict.get("body", "")[:1200])
+    body_preview = html.escape(email_html_to_plain_text(email_dict.get("body", ""))[:1200])
     text = (
-        f"<b>Auto-Replied ({action})</b>\n\n"
+        f"<b>Auto-Replied ({html.escape(action)})</b>\n\n"
         f"<b>From:</b> {html.escape(email_dict['from'])}\n"
         f"<b>Subject:</b> {html.escape(email_dict['subject'] or '(no subject)')}\n\n"
         f"<b>Their email:</b>\n<blockquote>{body_preview}</blockquote>\n"
@@ -1250,9 +1351,10 @@ def send_telegram_notification(email_dict, category):
     import html
 
     body = email_dict.get("body") or ""
+    body_plain = email_html_to_plain_text(body)
     limit = TELEGRAM_NON_COLLAB_BODY_MAX
-    truncated = len(body) > limit
-    body_shown = body[:limit]
+    truncated = len(body_plain) > limit
+    body_shown = body_plain[:limit]
     tail = (
         "\n\n<i>(Body truncated here. Open Gmail for the full message.)</i>"
         if truncated
@@ -1264,19 +1366,6 @@ def send_telegram_notification(email_dict, category):
         f"<b>From:</b> {html.escape(email_dict['from'])}\n"
         f"<b>Subject:</b> {html.escape(email_dict['subject'] or '(no subject)')}\n\n"
         f"<b>Email:</b>\n<blockquote>{html.escape(body_shown)}</blockquote>{tail}"
-    )
-    send_telegram(text)
-
-
-def send_telegram_follow_up_fyi(row, nudge_text):
-    """Telegram alert after an automated follow-up nudge is sent."""
-    import html
-
-    text = (
-        f"<b>Follow-up nudge sent</b>\n\n"
-        f"<b>Lead (From):</b> {html.escape(row.get('from', ''))}\n"
-        f"<b>Subject:</b> {html.escape(row.get('subject') or '(no subject)')}\n\n"
-        f"<b>Nudge:</b>\n<blockquote>{html.escape(nudge_text)}</blockquote>"
     )
     send_telegram(text)
 
@@ -1344,6 +1433,8 @@ def _process_emails_logic():
                 _safe_sheet_append(
                     email, "Collab", "CN_Flagged", "escalate",
                     "", "", "pending_review", now_iso,
+                    icp_score="",
+                    icp_reason="",
                 )
                 send_telegram_draft(
                     email,
@@ -1394,7 +1485,11 @@ def _process_emails_logic():
             # ICP gate — score 1-4 = no fit, notify and ignore
             if icp_score <= 4:
                 mark_as_read(gmail_svc, gmail_id)
-                _safe_sheet_append(email, category, sub_category, "", "", "", "icp_rejected", now_iso)
+                _safe_sheet_append(
+                    email, category, sub_category, "", "", "", "icp_rejected", now_iso,
+                    icp_score=str(icp_score),
+                    icp_reason=icp_reason or "",
+                )
                 sender_display = email["from"]
                 subject_display = email.get("subject", "(no subject)")
                 send_telegram(
@@ -1467,6 +1562,8 @@ def _process_emails_logic():
                 _safe_sheet_append(
                     email, category, sub_category, action,
                     reply_text, quoted_price, "sent", now_iso, sent_at,
+                    icp_score=str(icp_score),
+                    icp_reason=icp_reason or "",
                 )
                 send_gmail_reply(gmail_svc, email, reply_text)
                 mark_as_read(gmail_svc, gmail_id)
@@ -1483,6 +1580,8 @@ def _process_emails_logic():
                 _safe_sheet_append(
                     email, category, sub_category, action,
                     reply_text, quoted_price, status, now_iso,
+                    icp_score=str(icp_score),
+                    icp_reason=icp_reason or "",
                 )
                 send_telegram_draft(email, reply_text, action, quoted_price, escalation_reason)
                 results.append({"id": gmail_id, "status": status})
@@ -1508,7 +1607,7 @@ def _process_emails_logic():
 
 
 def _follow_up_logic():
-    """Daily job: Collab rows with status=sent, quiet thread, stale enough → LLM nudge + Gmail."""
+    """Draft-only follow-ups: eligible Collab threads get sheet + Telegram (same pattern as Replix template)."""
     import html
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -1516,10 +1615,6 @@ def _follow_up_logic():
     cst = ZoneInfo("America/Chicago")
     now = datetime.now(cst)
     now_ms = int(now.timestamp() * 1000)
-    min_age_ms = FOLLOW_UP_MIN_DAYS * 86400 * 1000
-
-    if not email_send_enabled():
-        return {"eligible": 0, "sent": 0, "results": [], "message": "Email sending disabled"}
 
     all_rows = sheet_get_all_rows()
     gmail_svc = get_gmail_service()
@@ -1530,9 +1625,19 @@ def _follow_up_logic():
             continue
         if row.get("status") != "sent":
             continue
-        action = (row.get("action") or "").strip()
-        if action in ("declined", "escalate"):
+        row_action = (row.get("action") or "").strip()
+        if row_action in ("declined", "escalate"):
             continue
+        sub_cat = (row.get("sub_category") or "").strip()
+        if sub_cat in FOLLOW_UP_SKIP_SUBCATEGORIES:
+            continue
+        icp_cell = (row.get("icp_score") or "").strip()
+        if icp_cell:
+            try:
+                if int(float(icp_cell)) < 5:
+                    continue
+            except (ValueError, TypeError):
+                pass
         thread_id = (row.get("thread_id") or "").strip()
         if not thread_id:
             continue
@@ -1540,7 +1645,7 @@ def _follow_up_logic():
             fcount = int(row.get("follow_up_count") or 0)
         except ValueError:
             fcount = 0
-        if fcount >= FOLLOW_UP_MAX_NUDGES_PER_THREAD:
+        if fcount >= FOLLOW_UP_MAX_SENT:
             continue
         if not (row.get("sent_at") or "").strip():
             continue
@@ -1552,6 +1657,8 @@ def _follow_up_logic():
         eff_ms = effective_last_outbound_ms(row, cst, max_sent_ms)
         if eff_ms is None:
             continue
+        gap_days = FOLLOW_UP_GAP_DAYS[min(fcount, len(FOLLOW_UP_GAP_DAYS) - 1)]
+        min_age_ms = gap_days * 86400 * 1000
         if now_ms - eff_ms < min_age_ms:
             continue
 
@@ -1561,42 +1668,57 @@ def _follow_up_logic():
     to_process = candidates[:FOLLOW_UP_MAX_PER_RUN]
 
     if not to_process:
-        return {"eligible": 0, "sent": 0, "results": [], "message": "No eligible follow-ups"}
+        return {"eligible": 0, "drafted": 0, "results": [], "message": "No eligible follow-ups"}
 
     results = []
     for _, row in to_process:
         email_id = row.get("email_id", "")
-        nudge = generate_follow_up_nudge(row)
+        thread_id = (row.get("thread_id") or "").strip()
+        try:
+            fcount = int(row.get("follow_up_count") or 0)
+        except ValueError:
+            fcount = 0
+        next_stage = fcount + 1
+        action_tag = FOLLOW_UP_ACTION_BY_STAGE.get(next_stage)
+        if not action_tag:
+            continue
+
+        thread_msgs = fetch_gmail_thread(gmail_svc, thread_id)
+        transcript = format_thread_transcript_for_followup(thread_msgs)
+        nudge = generate_follow_up_nudge(row, next_stage, transcript)
         if not nudge:
             results.append({"email_id": email_id, "status": "skip_empty_nudge"})
             continue
         try:
-            original = {
-                "from": row.get("from", ""),
-                "subject": row.get("subject", ""),
-                "thread_id": row.get("thread_id", ""),
-                "message_id_header": row.get("message_id_header", ""),
-                "references": "",
-            }
-            send_gmail_reply(gmail_svc, original, nudge)
-            fcount = int(row.get("follow_up_count") or 0) + 1
             now_iso = now.isoformat()
             fresh_rows = sheet_get_all_rows()
             sheet_update_row(
                 fresh_rows,
                 email_id,
                 {
-                    "follow_up_count": str(fcount),
+                    "status": "pending_review",
+                    "action": action_tag,
+                    "draft_reply": nudge,
                     "last_follow_up_at": now_iso,
                 },
             )
-            send_telegram_follow_up_fyi(row, nudge)
-            results.append({"email_id": email_id, "status": "nudge_sent"})
+            transcript_plain = email_html_to_plain_text(transcript)
+            send_telegram_draft(
+                {
+                    "gmail_msg_id": email_id,
+                    "from": row.get("from", ""),
+                    "subject": row.get("subject", ""),
+                    "body": transcript_plain or row.get("body_preview", ""),
+                },
+                nudge,
+                action_tag,
+            )
+            results.append({"email_id": email_id, "status": "follow_up_draft_ready"})
         except Exception as e:
             err = str(e)[:400]
             try:
                 send_telegram(
-                    f"<b>Follow-up nudge FAILED</b>\n\n"
+                    f"<b>Follow-up draft FAILED</b>\n\n"
                     f"email_id: {email_id}\n"
                     f"Subject: {row.get('subject', '')}\n\n<code>{html.escape(err)}</code>"
                 )
@@ -1606,7 +1728,7 @@ def _follow_up_logic():
 
     return {
         "eligible": len(candidates),
-        "sent": sum(1 for r in results if r.get("status") == "nudge_sent"),
+        "drafted": sum(1 for r in results if r.get("status") == "follow_up_draft_ready"),
         "results": results,
     }
 
@@ -1810,7 +1932,19 @@ def _audit_inbox_logic():
     return {"missing": len(missing), "message": "Audit alert sent"}
 
 
-def _safe_sheet_append(email, category, sub_category, action, draft_reply, quoted_price, status, received_at, sent_at=""):
+def _safe_sheet_append(
+    email,
+    category,
+    sub_category,
+    action,
+    draft_reply,
+    quoted_price,
+    status,
+    received_at,
+    sent_at="",
+    icp_score="",
+    icp_reason="",
+):
     """Append a row to Sheet. Alerts on failure but does not raise (email processing continues)."""
     import traceback
     try:
@@ -1829,6 +1963,8 @@ def _safe_sheet_append(email, category, sub_category, action, draft_reply, quote
             "sent_at": sent_at,
             "thread_id": email.get("thread_id", ""),
             "message_id_header": email.get("message_id_header", ""),
+            "icp_score": str(icp_score) if icp_score not in ("", None) else "",
+            "icp_reason": icp_reason or "",
         })
     except Exception as e:
         tb = traceback.format_exc()
@@ -1917,13 +2053,13 @@ def trigger_process(data: dict, authorization: str = Header(None)) -> dict:
 
 
 @app.function(
-    schedule=modal.Period(hours=24),
+    schedule=modal.Period(hours=12),
     image=image,
     secrets=SECRETS,
     timeout=180,
 )
 def cron_follow_up_nudges():
-    """Daily: send follow-up nudges on eligible Collab threads. Sends Telegram alert on failure."""
+    """Every 12h: draft follow-up nudges for eligible threads. Telegram alert on failure."""
     import traceback
     try:
         result = _follow_up_logic()
@@ -1932,7 +2068,7 @@ def cron_follow_up_nudges():
     except Exception as e:
         tb = traceback.format_exc()
         print(f"FOLLOW-UP CRON FAILURE:\n{tb}")
-        _send_error_alert("FOLLOW-UP CRON FAILURE — daily nudges did not run", e, tb)
+        _send_error_alert("FOLLOW-UP CRON FAILURE — follow-up drafts did not run", e, tb)
         raise
 
 
@@ -2196,7 +2332,16 @@ def _handle_callback(callback):
         send_gmail_reply(gmail_svc, original, draft)
 
         sent_at = datetime.now(cst).isoformat()
-        sheet_update_row(all_rows, gmail_msg_id, {"status": "sent", "sent_at": sent_at})
+        updates = {"status": "sent", "sent_at": sent_at}
+        act = (target_row.get("action") or "").strip()
+        if act.startswith("follow_up"):
+            try:
+                prev = int(target_row.get("follow_up_count") or 0)
+            except ValueError:
+                prev = 0
+            updates["follow_up_count"] = str(prev + 1)
+            updates["action"] = ""
+        sheet_update_row(all_rows, gmail_msg_id, updates)
         answer_callback(callback_id, "Reply sent!")
 
         if message_id:
@@ -2265,11 +2410,20 @@ def _handle_text_message(message):
     send_gmail_reply(gmail_svc, original, text)
 
     sent_at = datetime.now(cst).isoformat()
-    sheet_update_row(all_rows, gmail_msg_id, {
+    updates = {
         "status": "sent",
         "draft_reply": text,
         "sent_at": sent_at,
-    })
+    }
+    act = (editing_row.get("action") or "").strip()
+    if act.startswith("follow_up"):
+        try:
+            prev = int(editing_row.get("follow_up_count") or 0)
+        except ValueError:
+            prev = 0
+        updates["follow_up_count"] = str(prev + 1)
+        updates["action"] = ""
+    sheet_update_row(all_rows, gmail_msg_id, updates)
 
     send_telegram(f"Custom reply sent to {editing_row.get('from', '?')}")
     return {"ok": True}

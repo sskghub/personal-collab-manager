@@ -107,7 +107,7 @@ Before running Gmail, create the Google Sheet dashboard where the app logs decis
 Create a Sheet with a tab named `mail_db`, then add this header row:
 
 ```text
-email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quoted_price,status,received_at,sent_at,thread_id,message_id_header,follow_up_count,last_follow_up_at
+email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quoted_price,status,received_at,sent_at,thread_id,message_id_header,follow_up_count,last_follow_up_at,icp_score,icp_reason
 ```
 
 Copy the Sheet ID from the URL and set it as `SHEET_ID`. Keep `SHEET_TAB=mail_db` unless the tab was renamed.

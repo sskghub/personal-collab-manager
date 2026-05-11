@@ -34,7 +34,7 @@
 - Google Sheet dashboard is created before connecting Gmail.
 - Dashboard has a `mail_db` tab, unless you change `SHEET_TAB`.
 - Header row matches the app columns:
-  `email_id`, `from`, `subject`, `body_preview`, `category`, `sub_category`, `action`, `draft_reply`, `quoted_price`, `status`, `received_at`, `sent_at`, `thread_id`, `message_id_header`, `follow_up_count`, `last_follow_up_at`.
+  `email_id`, `from`, `subject`, `body_preview`, `category`, `sub_category`, `action`, `draft_reply`, `quoted_price`, `status`, `received_at`, `sent_at`, `thread_id`, `message_id_header`, `follow_up_count`, `last_follow_up_at`, `icp_score`, `icp_reason`.
 - The Google account used for OAuth can edit the Sheet, or the Sheet is shared with that account.
 - `SHEET_ID` and `SHEET_TAB` are configured in `.env` or Modal secrets.
 - Test emails are sent from another account.

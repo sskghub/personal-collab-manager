@@ -25,7 +25,7 @@ Sample-first collaboration inbox assistant: classify mail, route daytime vs off-
 
 - Reads `sample_emails.json`, classifies and decides actions, writes `output/email_log.csv`
 - Unit tests for routing rules (no network calls in tests)
-- `modal_app.py` for scheduled processing, Sheets logging, Telegram review, optional LLM (when configured)
+- `modal_app.py` for scheduled processing, Sheets logging, Telegram review, optional LLM (when configured), and **draft-only** follow-up nudges (up to 3 + breakup; gaps and ICP columns on the sheet; cron every 12h)
 
 ## Quick start
 

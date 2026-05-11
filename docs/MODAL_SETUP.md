@@ -2,7 +2,7 @@
 
 This repo includes a Modal app in `modal_app.py`.
 
-It includes scheduled Gmail processing, Telegram review buttons, Google Sheets logging, follow-up nudges, stale draft reminders, inbox audit, and optional Gmail Pub/Sub push.
+It includes scheduled Gmail processing, Telegram review buttons, Google Sheets logging, **draft-only** multi-stage follow-up nudges (cron every 12h), stale draft reminders, inbox audit, and optional Gmail Pub/Sub push.
 
 The `dry_run` endpoint only proves deployment and auth. It does not process Gmail or send emails.
 
@@ -93,7 +93,7 @@ Create a Google Sheet before connecting Gmail or Telegram review buttons.
 3. Add this header row:
 
 ```text
-email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quoted_price,status,received_at,sent_at,thread_id,message_id_header,follow_up_count,last_follow_up_at
+email_id,from,subject,body_preview,category,sub_category,action,draft_reply,quoted_price,status,received_at,sent_at,thread_id,message_id_header,follow_up_count,last_follow_up_at,icp_score,icp_reason
 ```
 
 4. Copy the Sheet ID from the URL and set it as `SHEET_ID`.
